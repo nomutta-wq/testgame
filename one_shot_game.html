@@ -30,7 +30,7 @@
 <div id="overlay">
   <div id="panel">
     <h1>THE SHOOTER</h1>
-    <div id="message">敵の動きを見極めて、一発で当てろ。\nタップした瞬間、自機は停止して弾を発射します。</div>
+    <div id="message">敵の動きを見極めて、一発で当てろ。</div>
     <button id="start">ゲームスタート</button>
     <div class="small">外したらゲームオーバー</div>
   </div>
@@ -67,6 +67,7 @@
   }
   function begin(){
     stage=1; resetPositions(); enemy.v=145; player.v=185;
+    message.style.fontSize='14px';
     state='playing'; overlay.style.display='none'; hint.textContent='画面をタップして発射';
     last=performance.now();
   }
@@ -74,17 +75,18 @@
     state='over'; overlay.style.display='flex';
     document.querySelector('h1').textContent='GAME OVER';
     message.textContent=`ステージ${stage}で失敗`;
+    message.style.fontSize='16px';
     startBtn.style.display='none';
     document.querySelector('.small').style.display='none';
     hint.textContent='';
   }
   function nextStage(){
     stage++;
-    enemy.v=145 + (stage-1)*24;
+    enemy.v=145 + (stage-1)*48;
     resetPositions();
     state='playing';
     hitFlash=.45;
-    hint.textContent=`STAGE ${stage}  —  タップして発射`;
+    hint.textContent='画面をタップして発射';
   }
   function fire(){
     if(state!=='playing' || bullet) return;
@@ -143,8 +145,8 @@
       ctx.fillRect(bullet.x-2,bullet.y-10,4,20); ctx.restore();
     }
     if(state==='clear'){
-      ctx.fillStyle='#7df0bd'; ctx.font='800 24px system-ui'; ctx.textAlign='center';
-      ctx.fillText('HIT',W/2,H*.52);
+      ctx.fillStyle='#7df0bd'; ctx.font='800 32px system-ui'; ctx.textAlign='center';
+      ctx.fillText('HIT!',W/2,H*.52);
     }
     if(state==='fired'){
       ctx.fillStyle='#c8d5e8'; ctx.font='12px system-ui'; ctx.textAlign='center';
