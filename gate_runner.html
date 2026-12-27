@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101b35">
+<title>GATE RUNNER</title>
+<style>
+:root{--ink:#f7fbff;--muted:#a9bdd9;--panel:rgba(12,24,48,.78);--cyan:#52e0ef;--gold:#ffd45c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b35;color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN",Meiryo,sans-serif;touch-action:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;gap:6px;justify-content:space-between;pointer-events:none;z-index:3}
+.stat{flex:1;min-width:0;text-align:center;background:var(--panel);border:1px solid rgba(255,255,255,.13);border-radius:13px;padding:7px 3px 6px;box-shadow:0 5px 18px #0003;backdrop-filter:blur(8px)}
+.stat .ico{font-size:16px;line-height:18px}.stat .num{font-weight:900;font-size:17px;line-height:21px;font-variant-numeric:tabular-nums}
+#weapons{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:center;gap:16px;z-index:5;pointer-events:none}
+.weapon{pointer-events:auto;width:76px;height:68px;border:1px solid #ffffff44;border-radius:16px;background:linear-gradient(160deg,#263e68ee,#101d39ee);color:white;box-shadow:0 8px 22px #0006;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;font-weight:800;touch-action:manipulation}
+.weapon b{font-size:25px;line-height:27px}.weapon:active{transform:scale(.94);filter:brightness(1.3)}.weapon.empty{opacity:.38}
+#overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(180deg,rgba(8,16,35,.45),rgba(8,16,35,.84));}
+.panel{width:min(420px,100%);text-align:center;padding:26px 22px 24px;border:1px solid #ffffff2b;border-radius:25px;background:linear-gradient(150deg,#20385deF,#111d38f5);box-shadow:0 22px 70px #0009}
+.logo{font-size:clamp(32px,9vw,48px);font-weight:1000;letter-spacing:1px;line-height:1.05;text-shadow:0 5px 0 #153050}
+.sub{color:#b9cbe4;font-size:13px;margin:12px 0 22px;line-height:1.7}
+.bigbtn{width:100%;border:0;border-radius:15px;padding:16px;background:linear-gradient(100deg,#43d6e8,#4f9cff);color:#09213b;font-size:18px;font-weight:1000;box-shadow:0 6px 0 #2468a9;touch-action:manipulation}
+.bigbtn:active{transform:translateY(3px);box-shadow:0 3px 0 #2468a9}
+.result{display:flex;justify-content:space-around;margin:18px 0 22px;gap:10px}
+.result div{background:#ffffff10;border-radius:14px;padding:12px 8px;flex:1}
+.result strong{display:block;font-size:24px}.result small{color:#b9cbe4}
+#hint{position:fixed;bottom:104px;left:0;right:0;text-align:center;color:#fff9;font-size:11px;pointer-events:none;z-index:2;text-shadow:0 2px 4px #000}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud" class="hidden">
+ <div class="stat"><div class="ico">⏱</div><div class="num" id="time">60</div></div>
+ <div class="stat"><div class="ico">👥</div><div class="num" id="count">10</div></div>
+ <div class="stat"><div class="ico">⚔️</div><div class="num" id="level">1</div></div>
+ <div class="stat"><div class="ico">▣</div><div class="num" id="stage">1</div></div>
+</div>
+<div id="hint" class="hidden">左右にスワイプしてゲートを選択</div>
+<div id="weapons" class="hidden">
+ <button class="weapon empty" id="bomb"><b>💣</b><span>0</span></button>
+ <button class="weapon empty" id="laser"><b>⚡</b><span>0</span></button>
+</div>
+<div id="overlay">
+ <div class="panel" id="startPanel">
+  <div class="logo">GATE<br>RUNNER</div>
+  <div class="sub">ゲートを選び、仲間と武器を強化しろ。<br>ボスを倒して次のステージへ！</div>
+  <button class="bigbtn" id="start">TAP TO START</button>
+  <div class="sub" style="margin:17px 0 0">← 左右スワイプで移動　・　武器アイコンで発動 →</div>
+ </div>
+ <div class="panel hidden" id="resultPanel">
+  <div class="logo" id="resultTitle">STAGE CLEAR</div>
+  <div class="sub" id="resultText">ボス撃破！</div>
+  <div class="result">
+   <div><strong id="resultCount">0</strong><small>仲間</small></div>
+   <div><strong id="resultLevel">1</strong><small>武器 Lv.</small></div>
+  </div>
+  <button class="bigbtn" id="next">NEXT STAGE</button>
+ </div>
+</div>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,D=1, state='title', stage=1, count=10, level=1, bombs=0, lasers=0;
+let elapsed=0, world=0, playerX=0, targetX=0, entities=[], bullets=[], enemyShots=[], particles=[];
+let spawnClock=0, gateClock=0, fireClock=0, boss=null, bossClock=0, shake=0, last=0, audio=null;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function resize(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=Math.floor(W*D);canvas.height=Math.floor(H*D);canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',resize);resize();
+function sound(freq=440,dur=.08,type='sine',vol=.035){try{audio=audio||new(window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();let o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}catch(e){}}
+function hud(){ $('time').textContent=Math.max(0,Math.ceil(60-elapsed));$('count').textContent=count.toLocaleString();$('level').textContent=level;$('stage').textContent=stage;
+ updateWeapon('bomb',bombs);updateWeapon('laser',lasers)}
+function updateWeapon(id,n){let b=$(id);b.querySelector('span').textContent=n;b.classList.toggle('empty',n===0)}
+function showGame(){ $('overlay').classList.add('hidden');$('hud').classList.remove('hidden');$('weapons').classList.remove('hidden');$('hint').classList.remove('hidden')}
+function startStage(){state='play';elapsed=0;world=0;playerX=0;targetX=0;count=10;level=1;bombs=0;lasers=0;entities=[];bullets=[];enemyShots=[];particles=[];boss=null;spawnClock=1.2;gateClock=2.2;fireClock=.2;bossClock=0;showGame();hud()}
+function begin(){stage=1;startStage()}
+$('start').onclick=()=>{sound(520);begin()};
+$('next').onclick=()=>{stage++;sound(620);startStage()};
+$('bomb').onclick=()=>useSpecial('bomb');$('laser').onclick=()=>useSpecial('laser');
+function useSpecial(type){if(state!=='play')return;if(type==='bomb'&&bombs>0){bombs--;let n=entities.filter(e=>e.kind!=='gate').length;entities=entities.filter(e=>e.kind==='gate');for(let i=0;i<Math.max(8,n*2);i++)particle(Math.random()*W,H*.4+Math.random()*H*.3,'#ffb94d');sound(110,.35,'sawtooth',.07);shake=10}else if(type==='laser'&&lasers>0){lasers--;let hit=entities.filter(e=>e.kind==='enemy');hit.forEach(e=>{e.hp-=e.boss?80:999;if(e.hp<=0)kill(e)});for(let i=0;i<10;i++)particle(W/2+(Math.random()-.5)*30,H*.4+Math.random()*H*.35,'#7cf7ff');sound(880,.3,'sawtooth',.05);shake=7}hud()}
+function particle(x,y,color){particles.push({x,y,vx:(Math.random()-.5)*180,vy:(Math.random()-.5)*180,life:.45,color})}
+function addGate(){let y=-50, left=Math.random()<.5;let opts=[];
+const pick=Math.random();
+if(pick<.38){opts=[{label:'+5',type:'people',v:5},{label:'×2',type:'people',v:2,mul:true}]}
+else if(pick<.66){opts=[{label:'−3',type:'people',v:-3},{label:'+10',type:'people',v:10}]}
+else if(pick<.84){opts=[{label:'武器 +1',type:'weapon',v:1},{label:'仲間 +5',type:'people',v:5}]}
+else{opts=[{label:'武器 −1',type:'weapon',v:-1},{label:'武器 +1',type:'weapon',v:1}]}
+if(Math.random()<.16)opts.reverse();
+entities.push({kind:'gate',x:0,y,opts:opts.slice(0,2),z:0,done:false});
+}
+function addEnemy(kind='normal',y=-60,x=(Math.random()-.5)*.65){let scale=kind==='boss'?2.8:kind==='large'?1.5:kind==='elite'?1.25:1;let hp=(kind==='boss'?260+stage*65:kind==='elite'?16+stage*4:kind==='large'?9+stage*2:4+stage);entities.push({kind:'enemy',enemyType:kind,x,y,hp,max:hp,scale,fire:1+Math.random(),boss:kind==='boss'})}
+function spawn(){let r=Math.random();if(r<.56){let n=3+Math.floor(Math.random()*4);for(let i=0;i<n;i++)addEnemy('normal',-60-i*38,(Math.random()-.5)*.7)}else if(r<.76)addEnemy('large');else addEnemy('elite')}
+function kill(e){if(e.dead)return;e.dead=true;for(let i=0;i<7;i++)particle(screenX(e.x),e.y,'#ff6b70');sound(210,.07,'square',.025);if(e.boss){boss=null;bossClock=1.3}}
+function screenX(x){return W/2+x*W*.72}
+function update(dt){if(state!=='play')return;elapsed+=dt;world+=dt*180;spawnClock-=dt;gateClock-=dt;
+if(gateClock<=0&&elapsed<47){addGate();gateClock=4.5+Math.random()*2}
+if(spawnClock<=0&&elapsed<50){spawn();spawnClock=3.3+Math.random()*2}
+if(elapsed>=52&&!boss){boss=true;addEnemy('boss',-110,0);sound(95,.5,'sawtooth',.05)}
+// entities move toward player
+for(let e of entities){e.y+=dt*(e.boss?60:105);if(e.kind==='enemy'){e.fire-=dt;if(e.fire<=0&&e.enemyType!=='normal'&&e.y>60&&e.y<H*.55){enemyShots.push({x:e.x,y:e.y+15,v:130});e.fire=e.boss?.8:1.8}if(e.y>H*.76&&e.enemyType!=='normal'&&!e.hit){e.hit=true;count=Math.max(0,count-1);shake=5;sound(130,.15,'square',.04)}}}
+entities=entities.filter(e=>e.y<H+100&&!e.dead);
+for(let s of enemyShots){s.y+=s.v*dt;if(Math.abs(s.x-playerX)<.16&&s.y>H*.72&&s.y<H*.88){s.y=H+200;count=Math.max(0,count-1);shake=4;sound(150,.1,'square',.04)}}
+enemyShots=enemyShots.filter(s=>s.y<H+20);
+// Auto-fire: the whole squad focuses the nearest enemy.
+fireClock-=dt;
+let target=entities.filter(e=>e.kind==='enemy'&&e.y>0).sort((a,b)=>b.y-a.y)[0];
+if(target&&fireClock<=0){
+  fireClock=.22;
+  target.hp-=count*(level===1?1.35:level===2?2.15:3.1);
+  bullets.push({x:playerX,y:H*.77,target,cool:.12});
+  if(target.hp<=0)kill(target);
+}
+for(let b of bullets){b.cool-=dt}
+bullets=bullets.filter(b=>b.cool>0);
+for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt}
+particles=particles.filter(p=>p.life>0);
+if(count<=0){finish(false);return}
+if(elapsed>=60){if(!boss)finish(true);else if(!entities.some(e=>e.boss))finish(true)}
+hud();
+}
+function finish(win){state='result';$('hud').classList.add('hidden');$('weapons').classList.add('hidden');$('hint').classList.add('hidden');$('overlay').classList.remove('hidden');$('startPanel').classList.add('hidden');$('resultPanel').classList.remove('hidden');$('resultTitle').textContent=win?'STAGE CLEAR':'GAME OVER';$('resultText').textContent=win?'ボス撃破！ゴール到達！':'仲間が全滅した…';$('resultCount').textContent=count;$('resultLevel').textContent=level;$('next').textContent=win?'NEXT STAGE':'RETRY FROM 1';$('next').onclick=()=>{if(!win)stage=1;else stage++;startStage()};sound(win?660:100,.4,win?'sine':'sawtooth',.06)}
+// Drawing: perspective road, low-poly shapes
+function poly(points,fill,stroke=null){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
+function drawRoad(){let horizon=H*.18;let bottom=H*1.08;let topW=W*.12,botW=W*.82;
+poly([[W/2-topW,horizon],[W/2+topW,horizon],[W/2+botW,bottom],[W/2-botW,bottom]],'#526d8b');
+poly([[W/2-topW,horizon],[W/2,bottom],[W/2-botW,bottom]],'#607d99');
+poly([[W/2+topW,horizon],[W/2+botW,bottom],[W/2,bottom]],'#49627e');
+for(let i=0;i<8;i++){let t=((i/8)+(world/500)%1);let y=horizon+t*(bottom-horizon);let half=topW+t*(botW-topW);ctx.strokeStyle='#ffffff18';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(W/2-half,y);ctx.lineTo(W/2+half,y);ctx.stroke()}
+for(let side of [-1,1]){poly([[W/2+side*topW,horizon],[W/2+side*(topW+12),horizon],[W/2+side*(botW+25),bottom],[W/2+side*botW,bottom]],'#36b9a0')}
+}
+function drawPerson(x,y,s,color){ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle='#0004';ctx.beginPath();ctx.ellipse(0,5,9,4,0,0,Math.PI*2);ctx.fill();ctx.fillStyle=color;ctx.beginPath();ctx.arc(0,-17,5,0,Math.PI*2);ctx.fill();poly([[-5,-12],[5,-12],[7,1],[-7,1]],color);ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-4,-8);ctx.lineTo(-10,-1);ctx.moveTo(4,-8);ctx.lineTo(10,-1);ctx.moveTo(-3,0);ctx.lineTo(-5,9);ctx.moveTo(3,0);ctx.lineTo(5,9);ctx.stroke();ctx.restore()}
+function draw(){ctx.clearRect(0,0,W,H);let hue=(stage*31)%360;let sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,`hsl(${hue},48%,30%)`);sky.addColorStop(.55,`hsl(${(hue+25)%360},40%,55%)`);sky.addColorStop(1,'#152b47');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+for(let i=0;i<7;i++){let x=(i/6)*W;poly([[x,H*.19],[x+W*.08,H*.08],[x+W*.16,H*.19]],`hsl(${(hue+i*13)%360},30%,${35+i%3*7}%)`)}
+drawRoad();
+for(let e of entities){let x=screenX(e.x),y=e.y;if(e.kind==='gate'){let opts=e.opts;let gap=W*.32;opts.forEach((o,i)=>{let gx=x+(i===0?-gap/2:gap/2);let color=o.v<0?'#e85d68':o.type==='weapon'?'#ffbd4a':'#38d9c8';ctx.save();ctx.translate(gx,y);ctx.fillStyle=color+'cc';ctx.strokeStyle='#ffffffcc';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-W*.105,-27);ctx.lineTo(W*.105,-27);ctx.lineTo(W*.09,28);ctx.lineTo(-W*.09,28);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#09243a';ctx.font=`900 ${Math.max(13,W*.045)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(o.label,0,0);ctx.restore()})}
+else{let col=e.boss?'#a855f7':e.enemyType==='elite'?'#ed5b63':e.enemyType==='large'?'#f28b45':'#e95b68';let size=(e.boss?34:e.enemyType==='large'?23: e.enemyType==='elite'?20:14)*(0.45+Math.max(0,y/H)*.8);drawPerson(x,y,size/20,col);if(e.boss){ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillText('BOSS',x,y-42);ctx.fillStyle='#222';ctx.fillRect(x-36,y-34,72,6);ctx.fillStyle='#ff5268';ctx.fillRect(x-36,y-34,72*clamp(e.hp/e.max,0,1),6)}}
+}
+for(let b of bullets){ctx.fillStyle=level===1?'#fff2a6':level===2?'#73f3ff':'#c6a0ff';ctx.beginPath();ctx.arc(screenX(b.x),b.y-18,3.2,0,Math.PI*2);ctx.fill()}\nfor(let s of enemyShots){ctx.fillStyle='#ffdc70';ctx.beginPath();ctx.arc(screenX(s.x),s.y,5,0,Math.PI*2);ctx.fill()}
+for(let p of particles){ctx.globalAlpha=clamp(p.life*2,0,1);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}
+let px=screenX(playerX);let n=Math.min(count,18),cols=6,rows=Math.ceil(n/cols);for(let i=0;i<n;i++){let col=i%cols,row=Math.floor(i/cols);drawPerson(px+(col-(Math.min(n,cols)-1)/2)*17,H*.83+row*17,0.8,'#3e9cff')}
+drawPerson(px,H*.78,1.25,'#38c9ff');
+if(shake>0){shake=Math.max(0,shake-.6)}
+}
+let frame=0;function loop(t){let dt=Math.min(.04,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+// Pointer input: drag only; special buttons are separate
+let dragging=false,lastPointer=0;
+canvas.addEventListener('pointerdown',e=>{if(state!=='play')return;dragging=true;lastPointer=e.clientX;canvas.setPointerCapture(e.pointerId)});
+canvas.addEventListener('pointermove',e=>{if(!dragging||state!=='play')return;let dx=e.clientX-lastPointer;lastPointer=e.clientX;targetX=clamp(targetX+dx/(W*.72),-.78,.78);playerX=targetX});
+canvas.addEventListener('pointerup',()=>dragging=false);canvas.addEventListener('pointercancel',()=>dragging=false);
+// Gate resolution when it reaches the player
+setInterval(()=>{if(state!=='play')return;for(let e of entities){if(e.kind==='gate'&&!e.done&&e.y>H*.72){e.done=true;let chosen=e.opts.reduce((best,o)=>Math.abs((o===e.opts[0]?-.222:.222)-playerX)<Math.abs((best===e.opts[0]?-.222:.222)-playerX)?o:best,e.opts[0]);if(chosen.type==='people'){count=chosen.mul?count*chosen.v:Math.max(1,count+chosen.v)}else level=clamp(level+chosen.v,1,3);sound( chosen.v<0?180:600,.12,chosen.v<0?'sawtooth':'sine');for(let i=0;i<8;i++)particle(screenX(e.x),e.y,chosen.v<0?'#ff6a76':'#ffe071');hud()}}},100);
+})();
+</script>
+</body>
+</html>
