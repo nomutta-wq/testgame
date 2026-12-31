@@ -105,17 +105,29 @@ for(let e of entities){e.y+=dt*(e.kind==='gate'?158:(e.boss?48:82));if(e.kind===
 entities=entities.filter(e=>e.y<H+100&&!e.dead&&!(e.kind==='special'&&e.done));
 for(let s of enemyShots){s.y+=s.v*dt;if(Math.abs(s.x-playerX)<.16&&s.y>H*.72&&s.y<H*.88){s.y=H+200;count=Math.max(0,count-1);shake=4;sound(150,.1,'square',.04)}}
 enemyShots=enemyShots.filter(s=>s.y<H+20);
-// Auto-fire: the whole squad focuses the nearest enemy.
+// Auto-fire: visibly launch projectiles from the player toward the nearest enemy.
 fireClock-=dt;
-let target=entities.filter(e=>e.kind==='enemy'&&e.y>0).sort((a,b)=>b.y-a.y)[0];
+let target=entities.filter(e=>e.kind==='enemy'&&!e.dead&&e.y>0&&e.y<H*.78).sort((a,b)=>b.y-a.y)[0];
 if(target&&fireClock<=0){
   fireClock=.24;
-  target.hp-=count*(level===1?.055:level===2?.085:.12);
-  bullets.push({x:playerX,y:H*.77,target,cool:.12});
-  if(target.hp<=0)kill(target);
+  bullets.push({x:screenX(playerX),y:H*.775,target,speed:850});
 }
-for(let b of bullets){b.cool-=dt}
-bullets=bullets.filter(b=>b.cool>0);
+for(let b of bullets){
+  if(!b.target||b.target.dead){b.dead=true;continue;}
+  const tx=screenX(b.target.x), ty=b.target.y-12;
+  const dx=tx-b.x, dy=ty-b.y, dist=Math.hypot(dx,dy);
+  const step=b.speed*dt;
+  if(dist<=Math.max(12,step)){
+    b.dead=true;
+    b.target.hp-=count*(level===1?.055:level===2?.085:.12);
+    for(let i=0;i<2;i++)particle(tx,ty,level===1?'#fff2a6':level===2?'#73f3ff':'#c6a0ff');
+    if(b.target.hp<=0)kill(b.target);
+  }else{
+    b.x+=dx/dist*step;
+    b.y+=dy/dist*step;
+  }
+}
+bullets=bullets.filter(b=>!b.dead);
 for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt}
 particles=particles.filter(p=>p.life>0);
 if(count<=0){finish(false);return}
@@ -140,7 +152,7 @@ drawRoad();
 for(let e of entities){let x=screenX(e.x),y=e.y;if(e.kind==='special'){let c=e.type==='bomb'?'#ffb34f':'#67edff';ctx.save();ctx.shadowColor=c;ctx.shadowBlur=24;ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,16+Math.sin(world/32)*3,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#10213d';ctx.font='900 19px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e.type==='bomb'?'✹':'ϟ',x,y+1);ctx.restore()}else if(e.kind==='gate'){let opts=e.opts;let gap=W*.32;opts.forEach((o,i)=>{let gx=x+(i===0?-gap/2:gap/2);let color=o.v<0?'#e85d68':o.type==='weapon'?'#ffbd4a':'#38d9c8';ctx.save();ctx.translate(gx,y);ctx.fillStyle=color+'cc';ctx.strokeStyle='#ffffffcc';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-W*.105,-27);ctx.lineTo(W*.105,-27);ctx.lineTo(W*.09,28);ctx.lineTo(-W*.09,28);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#09243a';ctx.font=`900 ${Math.max(13,W*.045)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(o.label,0,0);ctx.restore()})}
 else{let col=e.boss?'#a855f7':e.enemyType==='elite'?'#ed5b63':e.enemyType==='large'?'#f28b45':'#e95b68';let size=(e.boss?54:e.enemyType==='large'?38:e.enemyType==='elite'?33:27)*(0.48+Math.max(0,y/H)*.8);ctx.save();ctx.shadowColor=col;ctx.shadowBlur=e.boss?25:12;drawPerson(x,y,size/20,col);ctx.restore();if(!e.boss){ctx.fillStyle='#09162ddd';ctx.fillRect(x-size*.72,y-size*.92,size*1.44,5);ctx.fillStyle='#ff6478';ctx.fillRect(x-size*.72,y-size*.92,size*1.44*clamp(e.hp/e.max,0,1),5)}if(e.boss){ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillText('BOSS',x,y-42);ctx.fillStyle='#222';ctx.fillRect(x-36,y-34,72,6);ctx.fillStyle='#ff5268';ctx.fillRect(x-36,y-34,72*clamp(e.hp/e.max,0,1),6)}}
 }
-for(let b of bullets){ctx.fillStyle=level===1?'#fff2a6':level===2?'#73f3ff':'#c6a0ff';ctx.beginPath();ctx.arc(screenX(b.x),b.y-18,3.2,0,Math.PI*2);ctx.fill()}
+for(let b of bullets){let c=level===1?'#fff2a6':level===2?'#73f3ff':'#c6a0ff';ctx.save();ctx.strokeStyle=c;ctx.lineWidth=3;ctx.shadowColor=c;ctx.shadowBlur=10;ctx.beginPath();ctx.moveTo(b.x,b.y+10);ctx.lineTo(b.x,b.y-4);ctx.stroke();ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(b.x,b.y-4,3.5,0,Math.PI*2);ctx.fill();ctx.restore()}
 for(let s of enemyShots){ctx.fillStyle='#ffdc70';ctx.beginPath();ctx.arc(screenX(s.x),s.y,5,0,Math.PI*2);ctx.fill()}
 for(let p of particles){ctx.globalAlpha=clamp(p.life*2,0,1);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}
 let px=screenX(playerX);let n=Math.min(count,18),cols=6,rows=Math.ceil(n/cols);for(let i=0;i<n;i++){let col=i%cols,row=Math.floor(i/cols);drawPerson(px+(col-(Math.min(n,cols)-1)/2)*17,H*.83+row*17,0.8,'#3e9cff')}
